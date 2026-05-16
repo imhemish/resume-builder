@@ -9,8 +9,13 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { DashboardNav } from "@/components/dashboard-nav"
-import { Sparkles, FileText, Download, Eye } from "lucide-react"
+import { Sparkles, FileText, Download, Eye, Code, FileType } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import dynamic from "next/dynamic"
+
+// Dynamically import Monaco Editor to avoid SSR issues
+const MonacoEditor = dynamic(() => import("@monaco-editor/react"), { ssr: false })
 
 export default function GeneratePage() {
   const { user, loading } = useAuth()
@@ -23,6 +28,7 @@ export default function GeneratePage() {
   const [generating, setGenerating] = useState(false)
   const [generatedResume, setGeneratedResume] = useState("")
   const [error, setError] = useState("")
+  const [activeTab, setActiveTab] = useState<"preview" | "code">("preview")
 
   useEffect(() => {
     if (!loading && !user) {
@@ -81,16 +87,59 @@ export default function GeneratePage() {
     }
   }
 
-  const downloadResume = () => {
-    const blob = new Blob([generatedResume], { type: "text/plain" })
+  const downloadHTML = () => {
+    const blob = new Blob([generatedResume], { type: "text/html" })
     const url = URL.createObjectURL(blob)
     const a = document.createElement("a")
     a.href = url
-    a.download = `${resumeTitle || jobRole || "resume"}.txt`
+    a.download = `${resumeTitle || jobRole || "resume"}.html`
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+  }
+
+  const exportToPDF = async () => {
+    if (!generatedResume) return
+
+    try {
+      // Dynamically import html2pdf only on client side
+      const html2pdf = (await import("html2pdf.js")).default
+
+      // Clean the HTML to remove problematic CSS functions
+      let cleanedHTML = generatedResume
+        .replace(/oklch\([^)]*\)/gi, 'rgb(0, 0, 0)')
+        .replace(/lab\([^)]*\)/gi, 'rgb(0, 0, 0)')
+        .replace(/lch\([^)]*\)/gi, 'rgb(0, 0, 0)')
+        .replace(/color-mix\([^)]*\)/gi, 'rgb(0, 0, 0)')
+
+      const wrapper = document.createElement("div")
+      wrapper.innerHTML = cleanedHTML
+
+      console.log(wrapper.innerHTML)
+      
+      const opt = {
+        margin: [10, 10, 10, 10],
+        filename: `${resumeTitle || jobRole || "resume"}.pdf`,
+        image: { type: "jpeg", quality: 0.98 },
+        html2canvas: { 
+          scale: 2,
+          useCORS: true,
+          logging: false,
+          backgroundColor: "#ffffff"
+        },
+        jsPDF: { 
+          unit: "mm", 
+          format: "a4", 
+          orientation: "portrait" 
+        },
+      }
+
+      await html2pdf().set(opt).from(wrapper).save()
+    } catch (err) {
+      console.error("Failed to export PDF:", err)
+      setError("Failed to export PDF. Please try again.")
+    }
   }
 
   if (loading || profileLoading) {
@@ -136,7 +185,7 @@ export default function GeneratePage() {
     <div className="min-h-screen bg-background">
       <DashboardNav />
 
-      <div className="container mx-auto px-4 py-8 max-w-6xl">
+      <div className="container mx-auto px-4 py-8 max-w-7xl">
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-foreground mb-2 flex items-center gap-2">
             <Sparkles className="h-8 w-8 text-primary" />
@@ -201,25 +250,29 @@ export default function GeneratePage() {
             </CardContent>
           </Card>
 
-          {/* Generated Resume Preview */}
-          <Card>
+          {/* Generated Resume Preview/Editor */}
+          <Card className="flex flex-col">
             <CardHeader>
               <div className="flex items-center justify-between">
                 <div>
                   <CardTitle>Generated Resume</CardTitle>
-                  <CardDescription>Your AI-tailored resume will appear here</CardDescription>
+                  <CardDescription>Preview or edit your AI-tailored resume</CardDescription>
                 </div>
                 {generatedResume && (
                   <div className="flex gap-2">
-                    <Button onClick={downloadResume} variant="outline" size="sm">
+                    <Button onClick={downloadHTML} variant="outline" size="sm">
+                      <FileType className="h-4 w-4 mr-2" />
+                      HTML
+                    </Button>
+                    <Button onClick={exportToPDF} variant="outline" size="sm">
                       <Download className="h-4 w-4 mr-2" />
-                      Download
+                      PDF
                     </Button>
                   </div>
                 )}
               </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex-1 flex flex-col">
               {generating ? (
                 <div className="flex items-center justify-center py-12">
                   <div className="text-center">
@@ -228,11 +281,44 @@ export default function GeneratePage() {
                   </div>
                 </div>
               ) : generatedResume ? (
-                <div className="space-y-4">
-                  <div className="bg-muted p-4 rounded-lg max-h-96 overflow-y-auto">
-                    <pre className="whitespace-pre-wrap text-sm font-mono">{generatedResume}</pre>
-                  </div>
-                </div>
+                <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as "preview" | "code")} className="flex-1 flex flex-col">
+                  <TabsList className="grid w-full grid-cols-2 mb-4">
+                    <TabsTrigger value="preview">
+                      <Eye className="h-4 w-4 mr-2" />
+                      Preview
+                    </TabsTrigger>
+                    <TabsTrigger value="code">
+                      <Code className="h-4 w-4 mr-2" />
+                      Edit HTML
+                    </TabsTrigger>
+                  </TabsList>
+                  
+                  <TabsContent value="preview" className="flex-1 mt-0">
+                    <div className="bg-white p-6 rounded-lg border max-h-[600px] overflow-y-auto">
+                      <div dangerouslySetInnerHTML={{ __html: generatedResume }} />
+                    </div>
+                  </TabsContent>
+                  
+                  <TabsContent value="code" className="flex-1 mt-0">
+                    <div className="border rounded-lg overflow-hidden h-[600px]">
+                      <MonacoEditor
+                        height="100%"
+                        defaultLanguage="html"
+                        value={generatedResume}
+                        onChange={(value) => setGeneratedResume(value || "")}
+                        theme="vs-light"
+                        options={{
+                          minimap: { enabled: false },
+                          fontSize: 13,
+                          lineNumbers: "on",
+                          scrollBeyondLastLine: false,
+                          wordWrap: "on",
+                          wrappingIndent: "indent",
+                        }}
+                      />
+                    </div>
+                  </TabsContent>
+                </Tabs>
               ) : (
                 <div className="flex items-center justify-center py-12 text-center">
                   <div>

@@ -48,7 +48,7 @@ Job Description: ${jobDescription}
   8. Ensure the resume's word length fits in one page with nominal 10 pt font.
   9. Focus on quantifiable achievements and relevant keywords from the job description
   
-  Please return only the HTML code, no additional text or explanations.
+  Return only the HTML code, no additional text or explanations.
 `
 }
 
@@ -57,9 +57,10 @@ export function validateAIResponse(response: string): boolean {
 }
 
 export function formatResumeContent(content: string): string {
-  // Clean up and format the AI-generated content
   return content
     .trim()
-    .replace(/\n{3,}/g, "\n\n") // Replace multiple newlines with double newlines
-    .replace(/^\s+/gm, "") // Remove leading whitespace from lines
+    .replace(/^```html\s*/i, "")
+    .replace(/\s*```$/, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/^\s+/gm, "")
 }
